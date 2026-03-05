@@ -7,6 +7,7 @@ import { CustomApp, CommandPalettePluginInstance, Command, PluginInstance } from
 import { CommandTrackerView, VIEW_TYPE_COMMAND_TRACKER } from './view';
 import { CommandTrackerDatabase } from './database';
 import { ConfirmReloadModal } from './confirm-reload-modal';
+import { resolveFileName } from './utils';
 
 dayjs.extend(customParseFormat);
 
@@ -130,8 +131,9 @@ export default class CommandTracker extends Plugin {
     const records = await this._db.getAll();
     const exportFormat = this.settings.viewCommandTracker.exportFormat;
     const exportPath = (this.settings.viewCommandTracker.exportPath ?? '').trim();
+    const exportFileName = this.settings.viewCommandTracker.exportFileName;
     const extension = exportFormat === EXPORT_FORMAT.csv ? 'csv' : 'json';
-    const fileName = `command-tracker-export.${extension}`;
+    const fileName = `${resolveFileName(exportFileName)}.${extension}`;
     const filePath = exportPath ? `${exportPath.replace(/\/$/, '')}/${fileName}` : fileName;
 
     if (exportPath) {

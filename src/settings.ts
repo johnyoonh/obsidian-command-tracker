@@ -17,6 +17,7 @@ export interface ViewCommandTrackerSettings {
   retentionPeriod: number;
   exportFormat: string;
   exportPath: string;
+  exportFileName: string;
   version: string;
 }
 
@@ -62,6 +63,7 @@ const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   retentionPeriod: 60,
   exportFormat: EXPORT_FORMAT.json,
   exportPath: '',
+  exportFileName: 'command-tracker-export',
   version: '',
 } as const;
 
@@ -292,6 +294,26 @@ export class SettingTab extends PluginSettingTab {
       .then((settingEl) => {
         const setDefaultValue = () =>
           (settings.exportPath = DEFAULT_SETTINGS[settingType].exportPath);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName('Export file name')
+      .setDesc(
+        'Format for the export file name. Use variables like $YYYY, $MM, $DD, $HH, $mm, $ss. Example: $YYYYMMDD-command-tracker',
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder('e.g. command-tracker-export')
+          .setValue(settings.exportFileName)
+          .onChange(async (value) => {
+            settings.exportFileName = value.trim();
+            await this._plugin.saveSettings();
+          }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () =>
+          (settings.exportFileName = DEFAULT_SETTINGS[settingType].exportFileName);
         this.addResetButton(settingEl, setDefaultValue);
       });
 
