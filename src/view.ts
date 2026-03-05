@@ -26,6 +26,7 @@ import {
   Settings,
   CONFIGURABLE_COLUMNS,
   VIEW_TYPE,
+  EXPORT_FORMAT,
   ViewCommandTrackerSettings,
 } from './settings';
 
@@ -224,10 +225,17 @@ export class CommandTrackerView extends ItemView {
           },
         ];
         if (Platform.isDesktopApp) {
+          const format = this._viewSettings.exportFormat;
           items.push({
-            label: 'Export as CSV',
+            label: `Export as ${format}`,
             icon: 'download',
-            action: async () => await this.exportCSV(),
+            action: async () => {
+              if (format === EXPORT_FORMAT.csv) {
+                await this.exportCSV();
+              } else {
+                await this.exportJSON();
+              }
+            },
           });
         }
 
@@ -296,6 +304,31 @@ export class CommandTrackerView extends ItemView {
 
     const fileName = 'command-tracker-export.csv';
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.setAttribute('href', url);
+    link.setAttribute('download', fileName);
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+
+  private async exportJSON(): Promise<void> {
+    const summary = this._records.reduce(
+      (acc, rec) => {
+        if (!rec.id) return acc;
+        acc[rec.id] = acc[rec.id] ?? { hotkeyCount: 0, cmdPaletteCount: 0 };
+        acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
+        acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
+        return acc;
+      },
+      {} as Record<string, { hotkeyCount: number; cmdPaletteCount: number }>,
+    );
+
+    const output = JSON.stringify(summary, null, 2);
+    const fileName = 'command-tracker-export.json';
+    const blob = new Blob([output], { type: 'application/json;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);

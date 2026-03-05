@@ -2,7 +2,7 @@ import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { around } from 'monkey-around';
 import { App, Notice, Platform, Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, SettingTab, Settings } from './settings';
+import { DEFAULT_SETTINGS, EXPORT_FORMAT, SettingTab, Settings } from './settings';
 import { CustomApp, CommandPalettePluginInstance, Command, PluginInstance } from './types';
 import { CommandTrackerView, VIEW_TYPE_COMMAND_TRACKER } from './view';
 import { CommandTrackerDatabase } from './database';
@@ -45,42 +45,10 @@ export default class CommandTracker extends Plugin {
     });
 
     this.addCommand({
-      id: 'export-command-tracker-json',
-      name: 'Export command tracker data as JSON',
+      id: 'export-command-tracker',
+      name: 'Export command tracker data',
       callback: async () => {
-        const records = await this._db.getAll();
-
-        // Aggregate counts per command ID (sum across all dates)
-        const summary = records.reduce(
-          (acc, rec) => {
-            if (!rec.id) return acc;
-            acc[rec.id] = acc[rec.id] ?? { hotkeyCount: 0, cmdPaletteCount: 0 };
-            acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
-            acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
-            return acc;
-          },
-          {} as Record<string, { hotkeyCount: number; cmdPaletteCount: number }>,
-        );
-
-        // Resolve output path
-        const exportPath = (this.settings.viewCommandTracker.exportPath ?? '').trim();
-        const fileName = 'command-tracker-export.json';
-        const filePath = exportPath
-          ? `${exportPath.replace(/\/$/, '')}/${fileName}`
-          : fileName;
-
-        // Ensure directory exists if a sub-path was specified
-        if (exportPath) {
-          const dir = exportPath.replace(/\/$/, '');
-          const dirExists = await this.app.vault.adapter.exists(dir);
-          if (!dirExists) {
-            await this.app.vault.adapter.mkdir(dir);
-          }
-        }
-
-        const output = JSON.stringify(summary, null, 2);
-        await this.app.vault.adapter.write(filePath, output);
-        new Notice(`Command tracker data exported to ${filePath}`);
+        await this.exportData();
       },
     });
 
@@ -156,6 +124,49 @@ export default class CommandTracker extends Plugin {
     await this.app.workspace
       .getLeaf(true)
       .setViewState({ type: VIEW_TYPE_COMMAND_TRACKER, active: true });
+  }
+
+  private async exportData(): Promise<void> {
+    const records = await this._db.getAll();
+    const exportFormat = this.settings.viewCommandTracker.exportFormat;
+    const exportPath = (this.settings.viewCommandTracker.exportPath ?? '').trim();
+    const extension = exportFormat === EXPORT_FORMAT.csv ? 'csv' : 'json';
+    const fileName = `command-tracker-export.${extension}`;
+    const filePath = exportPath ? `${exportPath.replace(/\/$/, '')}/${fileName}` : fileName;
+
+    if (exportPath) {
+      const dir = exportPath.replace(/\/$/, '');
+      const dirExists = await this.app.vault.adapter.exists(dir);
+      if (!dirExists) {
+        await this.app.vault.adapter.mkdir(dir);
+      }
+    }
+
+    let output = '';
+    if (exportFormat === EXPORT_FORMAT.csv) {
+      const headers = 'uid,id,date,hotkeyCount,cmdPaletteCount';
+      const rows = records.map(
+        (rec) =>
+          `${rec.uid},${rec.id},${rec.date},${rec.hotkeyCount ?? 0},${rec.cmdPaletteCount ?? 0}`,
+      );
+      output = [headers, ...rows].join('\n');
+    } else {
+      // Aggregate counts per command ID (sum across all dates)
+      const summary = records.reduce(
+        (acc, rec) => {
+          if (!rec.id) return acc;
+          acc[rec.id] = acc[rec.id] ?? { hotkeyCount: 0, cmdPaletteCount: 0 };
+          acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
+          acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
+          return acc;
+        },
+        {} as Record<string, { hotkeyCount: number; cmdPaletteCount: number }>,
+      );
+      output = JSON.stringify(summary, null, 2);
+    }
+
+    await this.app.vault.adapter.write(filePath, output);
+    new Notice(`Command tracker data exported to ${filePath}`);
   }
 
   private async handlingDatabase(command: Command, runType: RunType): Promise<void> {
