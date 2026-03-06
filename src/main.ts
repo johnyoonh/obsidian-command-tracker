@@ -145,24 +145,46 @@ export default class CommandTracker extends Plugin {
     }
 
     let output = '';
+    const app = this.app as CustomApp;
     if (exportFormat === EXPORT_FORMAT.csv) {
-      const headers = 'uid,id,date,hotkeyCount,cmdPaletteCount';
-      const rows = records.map(
-        (rec) =>
-          `${rec.uid},${rec.id},${rec.date},${rec.hotkeyCount ?? 0},${rec.cmdPaletteCount ?? 0}`,
-      );
+      const headers = 'uid,id,command,hotkeys,date,hotkeyCount,cmdPaletteCount';
+      const rows = records.map((rec) => {
+        const command = app.commands.commands[rec.id ?? ''];
+        let hotkeys = '';
+        if (command?.hotkeys) {
+          hotkeys = Array.isArray(command.hotkeys)
+            ? command.hotkeys.map((hk: { key: string }) => hk.key).join(' or ')
+            : command.hotkeys.key ?? '';
+        }
+        return `${rec.uid},${rec.id},${command?.name ?? ''},${hotkeys},${rec.date},${rec.hotkeyCount ?? 0},${rec.cmdPaletteCount ?? 0}`;
+      });
       output = [headers, ...rows].join('\n');
     } else {
       // Aggregate counts per command ID (sum across all dates)
       const summary = records.reduce(
         (acc, rec) => {
           if (!rec.id) return acc;
-          acc[rec.id] = acc[rec.id] ?? { hotkeyCount: 0, cmdPaletteCount: 0 };
+          const command = app.commands.commands[rec.id];
+          let hotkeys = '';
+          if (command?.hotkeys) {
+            hotkeys = Array.isArray(command.hotkeys)
+              ? command.hotkeys.map((hk: { key: string }) => hk.key).join(' or ')
+              : command.hotkeys.key ?? '';
+          }
+          acc[rec.id] = acc[rec.id] ?? {
+            command: command?.name ?? '',
+            hotkeys: hotkeys,
+            hotkeyCount: 0,
+            cmdPaletteCount: 0,
+          };
           acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
           acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
           return acc;
         },
-        {} as Record<string, { hotkeyCount: number; cmdPaletteCount: number }>,
+        {} as Record<
+          string,
+          { command: string; hotkeys: string; hotkeyCount: number; cmdPaletteCount: number }
+        >,
       );
       output = JSON.stringify(summary, null, 2);
     }

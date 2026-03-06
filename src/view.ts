@@ -291,12 +291,21 @@ export class CommandTrackerView extends ItemView {
       const summary = this._records.reduce(
         (acc, rec) => {
           if (!rec.id) return acc;
-          acc[rec.id] = acc[rec.id] ?? { hotkeyCount: 0, cmdPaletteCount: 0 };
+          const command = this._commandMap.get(rec.id);
+          acc[rec.id] = acc[rec.id] ?? {
+            command: command?.name ?? '',
+            hotkeys: command?.keys.join(' or ') ?? '',
+            hotkeyCount: 0,
+            cmdPaletteCount: 0,
+          };
           acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
           acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
           return acc;
         },
-        {} as Record<string, { hotkeyCount: number; cmdPaletteCount: number }>,
+        {} as Record<
+          string,
+          { command: string; hotkeys: string; hotkeyCount: number; cmdPaletteCount: number }
+        >,
       );
       output = JSON.stringify(summary, null, 2);
     }
@@ -336,12 +345,21 @@ export class CommandTrackerView extends ItemView {
     const summary = this._records.reduce(
       (acc, rec) => {
         if (!rec.id) return acc;
-        acc[rec.id] = acc[rec.id] ?? { hotkeyCount: 0, cmdPaletteCount: 0 };
+        const command = this._commandMap.get(rec.id);
+        acc[rec.id] = acc[rec.id] ?? {
+          command: command?.name ?? '',
+          hotkeys: command?.keys.join(' or ') ?? '',
+          hotkeyCount: 0,
+          cmdPaletteCount: 0,
+        };
         acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
         acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
         return acc;
       },
-      {} as Record<string, { hotkeyCount: number; cmdPaletteCount: number }>,
+      {} as Record<
+        string,
+        { command: string; hotkeys: string; hotkeyCount: number; cmdPaletteCount: number }
+      >,
     );
 
     const output = JSON.stringify(summary, null, 2);

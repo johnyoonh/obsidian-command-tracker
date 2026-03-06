@@ -25,12 +25,17 @@ export type Command = {
   id: string;
   name: string;
   icon?: string;
-  hotkeys?: {
-    key: string;
-    modifiers: string[];
-  };
-  callback?: () => any;
-  editorCallback?: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => any;
+  hotkeys?:
+    | {
+        key: string;
+        modifiers: string[];
+      }[]
+    | {
+        key: string;
+        modifiers: string[];
+      };
+  callback?: () => void;
+  editorCallback?: (editor: Editor, ctx: MarkdownView | MarkdownFileInfo) => void;
   checkCallback?: (
     checking: boolean,
     editor: Editor,
