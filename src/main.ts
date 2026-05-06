@@ -36,7 +36,7 @@ export default class CommandTracker extends Plugin {
 
     this.registerView(
       VIEW_TYPE_COMMAND_TRACKER,
-      (leaf) => new CommandTrackerView(leaf, this.settings),
+      (leaf) => new CommandTrackerView(leaf, this.settings, () => this.saveSettings()),
     );
 
     this.addCommand({

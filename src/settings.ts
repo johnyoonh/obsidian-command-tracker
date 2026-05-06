@@ -18,6 +18,8 @@ export interface ViewCommandTrackerSettings {
   exportFormat: string;
   exportPath: string;
   exportFileName: string;
+  sortColumn: string;
+  sortDirection: string;
   version: string;
 }
 
@@ -53,6 +55,21 @@ export const CONFIGURABLE_COLUMNS = [
   { name: 'Count > Command palette', field: 'cmdPaletteCount' },
 ];
 
+export const SORTABLE_COLUMNS = [
+  { name: 'Command', field: 'command' },
+  { name: 'Hotkeys', field: 'hotkeys' },
+  { name: 'Date', field: 'date' },
+  { name: 'Count > Total', field: 'totalCount' },
+  { name: 'Count > Hotkeys', field: 'hotkeyCount' },
+  { name: 'Count > Command palette', field: 'cmdPaletteCount' },
+];
+
+export const SORT_DIRECTIONS: Record<string, string> = {
+  none: '',
+  asc: 'asc',
+  desc: 'desc',
+};
+
 const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   viewType: VIEW_TYPE.perCmd,
   hiddenColumns: [] as string[],
@@ -64,6 +81,8 @@ const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   exportFormat: EXPORT_FORMAT.csv,
   exportPath: '99_meta/assets',
   exportFileName: 'command-tracker-export',
+  sortColumn: 'totalCount',
+  sortDirection: SORT_DIRECTIONS.desc,
   version: '',
 } as const;
 
@@ -165,6 +184,57 @@ export class SettingTab extends PluginSettingTab {
       .then((settingEl) => {
         const setDefaultValue = () =>
           (settings.dateFormat = DEFAULT_SETTINGS[settingType].dateFormat);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName('Initial sort')
+      .setDesc('Applied when Command Tracker opens. Sorting the table updates this setting.')
+      .addDropdown((item) =>
+        item
+          .addOptions({
+            '': 'None',
+            ...SORTABLE_COLUMNS.reduce(
+              (obj, v) => ((obj[v.field] = v.name), obj),
+              {} as Record<string, string>,
+            ),
+          })
+          .setValue(settings.sortColumn)
+          .onChange(async (value) => {
+            settings.sortColumn = value;
+            if (!value) {
+              settings.sortDirection = SORT_DIRECTIONS.none;
+            } else if (!settings.sortDirection) {
+              settings.sortDirection = SORT_DIRECTIONS.desc;
+            }
+            await this._plugin.saveSettings();
+            this.display();
+          }),
+      )
+      .addDropdown((item) =>
+        item
+          .addOptions({
+            [SORT_DIRECTIONS.none]: 'None',
+            [SORT_DIRECTIONS.asc]: 'Ascending',
+            [SORT_DIRECTIONS.desc]: 'Descending',
+          })
+          .setValue(settings.sortDirection)
+          .onChange(async (value) => {
+            settings.sortDirection = value;
+            if (!value) {
+              settings.sortColumn = '';
+            } else if (!settings.sortColumn) {
+              settings.sortColumn = DEFAULT_SETTINGS[settingType].sortColumn;
+            }
+            await this._plugin.saveSettings();
+            this.display();
+          }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () => {
+          settings.sortColumn = DEFAULT_SETTINGS[settingType].sortColumn;
+          settings.sortDirection = DEFAULT_SETTINGS[settingType].sortDirection;
+        };
         this.addResetButton(settingEl, setDefaultValue);
       });
 
