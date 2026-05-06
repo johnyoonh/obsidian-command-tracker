@@ -2,7 +2,13 @@ import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { around } from 'monkey-around';
 import { App, Notice, Platform, Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, EXPORT_FORMAT, SettingTab, Settings } from './settings';
+import {
+  AUTO_EXPORT_CADENCE,
+  DEFAULT_SETTINGS,
+  EXPORT_FORMAT,
+  SettingTab,
+  Settings,
+} from './settings';
 import { CustomApp, CommandPalettePluginInstance, Command, PluginInstance } from './types';
 import { CommandTrackerView, VIEW_TYPE_COMMAND_TRACKER } from './view';
 import { CommandTrackerDatabase } from './database';
@@ -26,6 +32,7 @@ export default class CommandTracker extends Plugin {
   settings: Settings;
   private _settingTab: SettingTab;
   private _db: CommandTrackerDatabase;
+  private _autoExportTimer: number | null = null;
   private _uninstallWrapper: {
     executeCommand?: () => void;
     onChooseItem?: () => void;
@@ -97,6 +104,10 @@ export default class CommandTracker extends Plugin {
       this._uninstallWrapper.onChooseItem();
       this._uninstallWrapper.onChooseItem = undefined;
     }
+    if (this._autoExportTimer) {
+      window.clearTimeout(this._autoExportTimer);
+      this._autoExportTimer = null;
+    }
     if (Platform.isDesktopApp && this.settings.viewCommandTracker?.isProtectData) {
       this._db.close();
     } else {
@@ -127,7 +138,7 @@ export default class CommandTracker extends Plugin {
       .setViewState({ type: VIEW_TYPE_COMMAND_TRACKER, active: true });
   }
 
-  private async exportData(): Promise<void> {
+  private async exportData({ silent = false }: { silent?: boolean } = {}): Promise<void> {
     const records = await this._db.getAll();
     const exportFormat = this.settings.viewCommandTracker.exportFormat;
     const exportPath = (this.settings.viewCommandTracker.exportPath ?? '').trim();
@@ -186,7 +197,11 @@ export default class CommandTracker extends Plugin {
     }
 
     await this.app.vault.adapter.write(filePath, output);
-    new Notice(`Command tracker data exported to ${filePath}`);
+    this.settings.viewCommandTracker.lastAutoExportAt = dayjs().toISOString();
+    await this.saveSettings();
+    if (!silent) {
+      new Notice(`Command tracker data exported to ${filePath}`);
+    }
   }
 
   private async ensureExportDirectory(exportPath: string): Promise<void> {
@@ -210,6 +225,44 @@ export default class CommandTracker extends Plugin {
     }
     await this.deleteRecords();
     await this.registerRecord(command, runType);
+    this.scheduleAutoExport();
+  }
+
+  private scheduleAutoExport(): void {
+    if (!this.settings.viewCommandTracker.autoExportOnChange) {
+      return;
+    }
+    if (!this.isAutoExportDue()) {
+      return;
+    }
+
+    if (this._autoExportTimer) {
+      window.clearTimeout(this._autoExportTimer);
+    }
+
+    this._autoExportTimer = window.setTimeout(() => {
+      this._autoExportTimer = null;
+      void this.exportData({ silent: true });
+    }, 5000);
+  }
+
+  private isAutoExportDue(): boolean {
+    const lastAutoExportAt = this.settings.viewCommandTracker.lastAutoExportAt;
+    if (!lastAutoExportAt) {
+      return true;
+    }
+
+    const lastExport = dayjs(lastAutoExportAt);
+    if (!lastExport.isValid()) {
+      return true;
+    }
+
+    const now = dayjs();
+    if (this.settings.viewCommandTracker.autoExportCadence === AUTO_EXPORT_CADENCE.daily) {
+      return now.format('YYYY-MM-DD') !== lastExport.format('YYYY-MM-DD');
+    }
+
+    return now.diff(lastExport, 'day') >= 7;
   }
 
   private async deleteRecords(): Promise<void> {
