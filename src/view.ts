@@ -26,8 +26,10 @@ import {
   Settings,
   CONFIGURABLE_COLUMNS,
   VIEW_TYPE,
+  EXPORT_FORMAT,
   ViewCommandTrackerSettings,
 } from './settings';
+import { resolveFileName } from './utils';
 
 export const VIEW_TYPE_COMMAND_TRACKER = 'command-tracker-view';
 
@@ -206,6 +208,7 @@ export class CommandTrackerView extends ItemView {
         const offsetFromRight = window.innerWidth - rect.right;
         popup.style.right = `${offsetFromRight}px`;
 
+        const format = this._viewSettings.exportFormat;
         const items = [
           {
             label: 'Refresh data',
@@ -218,16 +221,22 @@ export class CommandTrackerView extends ItemView {
             action: () => this.resetGrid(),
           },
           {
-            label: 'Copy as CSV',
+            label: `Copy as ${format}`,
             icon: 'copy',
-            action: () => this.copyToClipboard(),
+            action: () => this.copyToClipboard(format),
           },
         ];
         if (Platform.isDesktopApp) {
           items.push({
-            label: 'Export as CSV',
+            label: `Export as ${format}`,
             icon: 'download',
-            action: async () => await this.exportCSV(),
+            action: async () => {
+              if (format === EXPORT_FORMAT.csv) {
+                await this.exportCSV();
+              } else {
+                await this.exportJSON();
+              }
+            },
           });
         }
 
@@ -274,15 +283,41 @@ export class CommandTrackerView extends ItemView {
     new Notice('The sorts and filters have been reset.');
   }
 
-  private copyToClipboard(): void {
-    const csv = this._gridApi.getDataAsCsv();
-    if (!csv) {
-      new Notice('Failed to copy the view data as CSV to clipboard.');
+  private copyToClipboard(format: string): void {
+    let output = '';
+    if (format === EXPORT_FORMAT.csv) {
+      output = this._gridApi.getDataAsCsv() ?? '';
+    } else {
+      const summary = this._records.reduce(
+        (acc, rec) => {
+          if (!rec.id) return acc;
+          const command = this._commandMap.get(rec.id);
+          acc[rec.id] = acc[rec.id] ?? {
+            command: command?.name ?? '',
+            hotkeys: command?.keys.join(' or ') ?? '',
+            hotkeyCount: 0,
+            cmdPaletteCount: 0,
+          };
+          acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
+          acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
+          return acc;
+        },
+        {} as Record<
+          string,
+          { command: string; hotkeys: string; hotkeyCount: number; cmdPaletteCount: number }
+        >,
+      );
+      output = JSON.stringify(summary, null, 2);
+    }
+
+    if (!output) {
+      new Notice(`Failed to copy the view data as ${format} to clipboard.`);
       return;
     }
+
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(csv).then(() => {
-        new Notice('Copied the view data as CSV to clipboard.');
+      navigator.clipboard.writeText(output).then(() => {
+        new Notice(`Copied the view data as ${format} to clipboard.`);
       });
     }
   }
@@ -294,16 +329,60 @@ export class CommandTrackerView extends ItemView {
       return;
     }
 
-    const fileName = 'command-tracker-export.csv';
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', fileName);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await this.writeExportFile('csv', csv);
+  }
+
+  private async exportJSON(): Promise<void> {
+    const summary = this._records.reduce(
+      (acc, rec) => {
+        if (!rec.id) return acc;
+        const command = this._commandMap.get(rec.id);
+        acc[rec.id] = acc[rec.id] ?? {
+          command: command?.name ?? '',
+          hotkeys: command?.keys.join(' or ') ?? '',
+          hotkeyCount: 0,
+          cmdPaletteCount: 0,
+        };
+        acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
+        acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
+        return acc;
+      },
+      {} as Record<
+        string,
+        { command: string; hotkeys: string; hotkeyCount: number; cmdPaletteCount: number }
+      >,
+    );
+
+    const output = JSON.stringify(summary, null, 2);
+    await this.writeExportFile('json', output);
+  }
+
+  private async writeExportFile(extension: 'csv' | 'json', output: string): Promise<void> {
+    const exportPath = (this._viewSettings.exportPath ?? '').trim();
+    const fileName = `${resolveFileName(this._viewSettings.exportFileName)}.${extension}`;
+    const filePath = exportPath ? `${exportPath.replace(/\/$/, '')}/${fileName}` : fileName;
+
+    if (exportPath) {
+      await this.ensureExportDirectory(exportPath);
+    }
+
+    await this.app.vault.adapter.write(filePath, output);
+    new Notice(`Command tracker view exported to ${filePath}`);
+  }
+
+  private async ensureExportDirectory(exportPath: string): Promise<void> {
+    const cleanPath = exportPath.replace(/\/$/, '');
+    if (!cleanPath) return;
+
+    const parts = cleanPath.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const exists = await this.app.vault.adapter.exists(current);
+      if (!exists) {
+        await this.app.vault.adapter.mkdir(current);
+      }
+    }
   }
 
   private generateViewOptionsSection(el: HTMLDivElement): void {

@@ -1,12 +1,13 @@
 import dayjs from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { around } from 'monkey-around';
-import { App, Platform, Plugin } from 'obsidian';
-import { DEFAULT_SETTINGS, SettingTab, Settings } from './settings';
+import { App, Notice, Platform, Plugin } from 'obsidian';
+import { DEFAULT_SETTINGS, EXPORT_FORMAT, SettingTab, Settings } from './settings';
 import { CustomApp, CommandPalettePluginInstance, Command, PluginInstance } from './types';
 import { CommandTrackerView, VIEW_TYPE_COMMAND_TRACKER } from './view';
 import { CommandTrackerDatabase } from './database';
 import { ConfirmReloadModal } from './confirm-reload-modal';
+import { resolveFileName } from './utils';
 
 dayjs.extend(customParseFormat);
 
@@ -42,6 +43,14 @@ export default class CommandTracker extends Plugin {
       id: 'view-command-tracker',
       name: 'View command tracker',
       callback: async () => this.viewCommandTracker(),
+    });
+
+    this.addCommand({
+      id: 'export-command-tracker',
+      name: 'Export command tracker data',
+      callback: async () => {
+        await this.exportData();
+      },
     });
 
     this._settingTab = new SettingTab(this.app, this);
@@ -116,6 +125,83 @@ export default class CommandTracker extends Plugin {
     await this.app.workspace
       .getLeaf(true)
       .setViewState({ type: VIEW_TYPE_COMMAND_TRACKER, active: true });
+  }
+
+  private async exportData(): Promise<void> {
+    const records = await this._db.getAll();
+    const exportFormat = this.settings.viewCommandTracker.exportFormat;
+    const exportPath = (this.settings.viewCommandTracker.exportPath ?? '').trim();
+    const exportFileName = this.settings.viewCommandTracker.exportFileName;
+    const extension = exportFormat === EXPORT_FORMAT.csv ? 'csv' : 'json';
+    const fileName = `${resolveFileName(exportFileName)}.${extension}`;
+    const filePath = exportPath ? `${exportPath.replace(/\/$/, '')}/${fileName}` : fileName;
+
+    if (exportPath) {
+      await this.ensureExportDirectory(exportPath);
+    }
+
+    let output = '';
+    const app = this.app as CustomApp;
+    if (exportFormat === EXPORT_FORMAT.csv) {
+      const headers = 'uid,id,command,hotkeys,date,hotkeyCount,cmdPaletteCount';
+      const rows = records.map((rec) => {
+        const command = app.commands.commands[rec.id ?? ''];
+        let hotkeys = '';
+        if (command?.hotkeys) {
+          hotkeys = Array.isArray(command.hotkeys)
+            ? command.hotkeys.map((hk: { key: string }) => hk.key).join(' or ')
+            : command.hotkeys.key ?? '';
+        }
+        return `${rec.uid},${rec.id},${command?.name ?? ''},${hotkeys},${rec.date},${rec.hotkeyCount ?? 0},${rec.cmdPaletteCount ?? 0}`;
+      });
+      output = [headers, ...rows].join('\n');
+    } else {
+      // Aggregate counts per command ID (sum across all dates)
+      const summary = records.reduce(
+        (acc, rec) => {
+          if (!rec.id) return acc;
+          const command = app.commands.commands[rec.id];
+          let hotkeys = '';
+          if (command?.hotkeys) {
+            hotkeys = Array.isArray(command.hotkeys)
+              ? command.hotkeys.map((hk: { key: string }) => hk.key).join(' or ')
+              : command.hotkeys.key ?? '';
+          }
+          acc[rec.id] = acc[rec.id] ?? {
+            command: command?.name ?? '',
+            hotkeys: hotkeys,
+            hotkeyCount: 0,
+            cmdPaletteCount: 0,
+          };
+          acc[rec.id].hotkeyCount += rec.hotkeyCount ?? 0;
+          acc[rec.id].cmdPaletteCount += rec.cmdPaletteCount ?? 0;
+          return acc;
+        },
+        {} as Record<
+          string,
+          { command: string; hotkeys: string; hotkeyCount: number; cmdPaletteCount: number }
+        >,
+      );
+      output = JSON.stringify(summary, null, 2);
+    }
+
+    await this.app.vault.adapter.write(filePath, output);
+    new Notice(`Command tracker data exported to ${filePath}`);
+  }
+
+  private async ensureExportDirectory(exportPath: string): Promise<void> {
+    const cleanPath = exportPath.replace(/\/$/, '');
+    if (!cleanPath) return;
+
+    const parts = cleanPath.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const exists = await this.app.vault.adapter.exists(current);
+      if (!exists) {
+        await this.app.vault.adapter.mkdir(current);
+      }
+    }
   }
 
   private async handlingDatabase(command: Command, runType: RunType): Promise<void> {

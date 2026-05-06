@@ -15,6 +15,9 @@ export interface ViewCommandTrackerSettings {
   isStopTracing: boolean;
   maximumRecords: number;
   retentionPeriod: number;
+  exportFormat: string;
+  exportPath: string;
+  exportFileName: string;
   version: string;
 }
 
@@ -31,6 +34,11 @@ export const DATE_FORMAT: Record<string, string> = {
   yyyymmdd: 'yyyy/mm/dd',
   mmddyyyy: 'mm/dd/yyyy',
   ddmmyyyy: 'dd/mm/yyyy',
+};
+
+export const EXPORT_FORMAT: Record<string, string> = {
+  json: 'JSON',
+  csv: 'CSV',
 };
 
 export const MAXIMUM_RECORD_COUNT: number[] = [2000, 3000, 4000];
@@ -53,6 +61,9 @@ const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   isStopTracing: false,
   maximumRecords: 2000,
   retentionPeriod: 60,
+  exportFormat: EXPORT_FORMAT.csv,
+  exportPath: '99_meta/assets',
+  exportFileName: 'command-tracker-export',
   version: '',
 } as const;
 
@@ -240,6 +251,69 @@ export class SettingTab extends PluginSettingTab {
       .then((settingEl) => {
         const setDefaultValue = () =>
           (settings.retentionPeriod = DEFAULT_SETTINGS[settingType].retentionPeriod);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName(`Export format`)
+      .setDesc(`Select the format for the export file.`)
+      .addDropdown((item) =>
+        item
+          .addOptions(
+            Object.values(EXPORT_FORMAT).reduce(
+              (obj, v) => ((obj[v] = v), obj),
+              {} as typeof EXPORT_FORMAT,
+            ),
+          )
+          .setValue(settings.exportFormat)
+          .onChange(async (value) => {
+            settings.exportFormat = value;
+            await this._plugin.saveData(this._plugin.settings);
+          }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () =>
+          (settings.exportFormat = DEFAULT_SETTINGS[settingType].exportFormat);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName('Export output path')
+      .setDesc(
+        'Directory path (relative to vault root) where the export file will be written. Leave blank to write to the vault root. Example: exports/',
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder('e.g. exports/')
+          .setValue(settings.exportPath)
+          .onChange(async (value) => {
+            settings.exportPath = value.trim();
+            await this._plugin.saveSettings();
+          }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () =>
+          (settings.exportPath = DEFAULT_SETTINGS[settingType].exportPath);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName('Export file name')
+      .setDesc(
+        'Format for the export file name. Use variables like $YYYY, $MM, $DD, $HH, $mm, $ss. Example: $YYYYMMDD-command-tracker',
+      )
+      .addText((text) =>
+        text
+          .setPlaceholder('e.g. command-tracker-export')
+          .setValue(settings.exportFileName)
+          .onChange(async (value) => {
+            settings.exportFileName = value.trim();
+            await this._plugin.saveSettings();
+          }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () =>
+          (settings.exportFileName = DEFAULT_SETTINGS[settingType].exportFileName);
         this.addResetButton(settingEl, setDefaultValue);
       });
 
