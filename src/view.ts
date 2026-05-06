@@ -329,16 +329,7 @@ export class CommandTrackerView extends ItemView {
       return;
     }
 
-    const fileName = `${resolveFileName(this._viewSettings.exportFileName)}.csv`;
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', fileName);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await this.writeExportFile('csv', csv);
   }
 
   private async exportJSON(): Promise<void> {
@@ -363,16 +354,35 @@ export class CommandTrackerView extends ItemView {
     );
 
     const output = JSON.stringify(summary, null, 2);
-    const fileName = `${resolveFileName(this._viewSettings.exportFileName)}.json`;
-    const blob = new Blob([output], { type: 'application/json;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', fileName);
-    link.style.visibility = 'hidden';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    await this.writeExportFile('json', output);
+  }
+
+  private async writeExportFile(extension: 'csv' | 'json', output: string): Promise<void> {
+    const exportPath = (this._viewSettings.exportPath ?? '').trim();
+    const fileName = `${resolveFileName(this._viewSettings.exportFileName)}.${extension}`;
+    const filePath = exportPath ? `${exportPath.replace(/\/$/, '')}/${fileName}` : fileName;
+
+    if (exportPath) {
+      await this.ensureExportDirectory(exportPath);
+    }
+
+    await this.app.vault.adapter.write(filePath, output);
+    new Notice(`Command tracker view exported to ${filePath}`);
+  }
+
+  private async ensureExportDirectory(exportPath: string): Promise<void> {
+    const cleanPath = exportPath.replace(/\/$/, '');
+    if (!cleanPath) return;
+
+    const parts = cleanPath.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const exists = await this.app.vault.adapter.exists(current);
+      if (!exists) {
+        await this.app.vault.adapter.mkdir(current);
+      }
+    }
   }
 
   private generateViewOptionsSection(el: HTMLDivElement): void {

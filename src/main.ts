@@ -137,11 +137,7 @@ export default class CommandTracker extends Plugin {
     const filePath = exportPath ? `${exportPath.replace(/\/$/, '')}/${fileName}` : fileName;
 
     if (exportPath) {
-      const dir = exportPath.replace(/\/$/, '');
-      const dirExists = await this.app.vault.adapter.exists(dir);
-      if (!dirExists) {
-        await this.app.vault.adapter.mkdir(dir);
-      }
+      await this.ensureExportDirectory(exportPath);
     }
 
     let output = '';
@@ -191,6 +187,21 @@ export default class CommandTracker extends Plugin {
 
     await this.app.vault.adapter.write(filePath, output);
     new Notice(`Command tracker data exported to ${filePath}`);
+  }
+
+  private async ensureExportDirectory(exportPath: string): Promise<void> {
+    const cleanPath = exportPath.replace(/\/$/, '');
+    if (!cleanPath) return;
+
+    const parts = cleanPath.split('/').filter(Boolean);
+    let current = '';
+    for (const part of parts) {
+      current = current ? `${current}/${part}` : part;
+      const exists = await this.app.vault.adapter.exists(current);
+      if (!exists) {
+        await this.app.vault.adapter.mkdir(current);
+      }
+    }
   }
 
   private async handlingDatabase(command: Command, runType: RunType): Promise<void> {

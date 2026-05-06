@@ -61,8 +61,8 @@ const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   isStopTracing: false,
   maximumRecords: 2000,
   retentionPeriod: 60,
-  exportFormat: EXPORT_FORMAT.json,
-  exportPath: '',
+  exportFormat: EXPORT_FORMAT.csv,
+  exportPath: '99_meta/assets',
   exportFileName: 'command-tracker-export',
   version: '',
 } as const;
