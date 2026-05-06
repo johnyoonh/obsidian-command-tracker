@@ -80,7 +80,8 @@ export class CommandTrackerView extends ItemView {
   private _gridApi: GridApi;
   private _isDarkTheme: boolean;
   private _themeObserver: MutationObserver;
-  private _hiddenColumns: string[] =  [...this._viewSettings.hiddenColumns];
+  private _hiddenColumns: string[] = [...this._viewSettings.hiddenColumns];
+  private _isApplyingStoredSort = false;
 
   private get _viewSettings(): ViewCommandTrackerSettings {
     return this._settings.viewCommandTracker;
@@ -89,6 +90,7 @@ export class CommandTrackerView extends ItemView {
   constructor(
     leaf: WorkspaceLeaf,
     private _settings: Settings,
+    private _saveSettings: () => Promise<void>,
   ) {
     super(leaf);
 
@@ -280,6 +282,9 @@ export class CommandTrackerView extends ItemView {
       defaultState: { sort: null },
     });
     this._gridApi.setFilterModel(null);
+    this._viewSettings.sortColumn = '';
+    this._viewSettings.sortDirection = '';
+    void this._saveSettings();
     new Notice('The sorts and filters have been reset.');
   }
 
@@ -442,6 +447,7 @@ export class CommandTrackerView extends ItemView {
           }
         }
       },
+      onSortChanged: () => this.persistSortState(),
       theme: isDarkTheme() ? themeQuartz.withPart(colorSchemeDark) : themeQuartz,
     };
     this._gridApi = createGrid(tableEl, gridOptions);
@@ -455,11 +461,39 @@ export class CommandTrackerView extends ItemView {
   private displayRecordsPerCommand(): void {
     this._gridApi.setGridOption('columnDefs', this.generateColumns());
     this._gridApi.setGridOption('rowData', this.generateRecordsPerCommand());
+    this.applyStoredSort();
   }
 
   private displayRecordsPerCommandAndDaily(): void {
     this._gridApi.setGridOption('columnDefs', this.generateColumns());
     this._gridApi.setGridOption('rowData', this.generateRecordsPerCommandAndDaily());
+    this.applyStoredSort();
+  }
+
+  private applyStoredSort(): void {
+    const sortColumn = this._viewSettings.sortColumn;
+    const sortDirection = this._viewSettings.sortDirection;
+    if (!sortColumn || (sortDirection !== 'asc' && sortDirection !== 'desc')) {
+      return;
+    }
+
+    this._isApplyingStoredSort = true;
+    this._gridApi.applyColumnState({
+      state: [{ colId: sortColumn, sort: sortDirection }],
+      defaultState: { sort: null },
+    });
+    this._isApplyingStoredSort = false;
+  }
+
+  private persistSortState(): void {
+    if (this._isApplyingStoredSort) {
+      return;
+    }
+
+    const sortedColumn = this._gridApi.getColumnState().find((col) => col.sort);
+    this._viewSettings.sortColumn = sortedColumn?.colId ?? '';
+    this._viewSettings.sortDirection = sortedColumn?.sort ?? '';
+    void this._saveSettings();
   }
 
   private generateColumns(): (ColDef | ColGroupDef)[] {
