@@ -18,6 +18,9 @@ export interface ViewCommandTrackerSettings {
   exportFormat: string;
   exportPath: string;
   exportFileName: string;
+  autoExportOnChange: boolean;
+  autoExportCadence: string;
+  lastAutoExportAt: string;
   sortColumn: string;
   sortDirection: string;
   version: string;
@@ -70,6 +73,11 @@ export const SORT_DIRECTIONS: Record<string, string> = {
   desc: 'desc',
 };
 
+export const AUTO_EXPORT_CADENCE: Record<string, string> = {
+  daily: 'Daily',
+  weekly: 'Weekly',
+};
+
 const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   viewType: VIEW_TYPE.perCmd,
   hiddenColumns: [] as string[],
@@ -81,6 +89,9 @@ const VIEW_COMMAND_TRACKER_DEFAULT_SETTINGS = {
   exportFormat: EXPORT_FORMAT.csv,
   exportPath: '99_meta/assets',
   exportFileName: 'command-tracker-export',
+  autoExportOnChange: true,
+  autoExportCadence: AUTO_EXPORT_CADENCE.weekly,
+  lastAutoExportAt: '',
   sortColumn: 'totalCount',
   sortDirection: SORT_DIRECTIONS.desc,
   version: '',
@@ -384,6 +395,44 @@ export class SettingTab extends PluginSettingTab {
       .then((settingEl) => {
         const setDefaultValue = () =>
           (settings.exportFileName = DEFAULT_SETTINGS[settingType].exportFileName);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName('Keep export file updated')
+      .setDesc(
+        'Automatically rewrite the configured export file when the selected cadence is due.',
+      )
+      .addToggle((toggle) =>
+        toggle.setValue(settings.autoExportOnChange).onChange(async (value) => {
+          settings.autoExportOnChange = value;
+          await this._plugin.saveSettings();
+        }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () =>
+          (settings.autoExportOnChange = DEFAULT_SETTINGS[settingType].autoExportOnChange);
+        this.addResetButton(settingEl, setDefaultValue);
+      });
+
+    new Setting(containerEl)
+      .setName('Auto-export cadence')
+      .setDesc('Controls how often automatic exports can update the configured file.')
+      .addDropdown((item) =>
+        item
+          .addOptions({
+            [AUTO_EXPORT_CADENCE.daily]: AUTO_EXPORT_CADENCE.daily,
+            [AUTO_EXPORT_CADENCE.weekly]: AUTO_EXPORT_CADENCE.weekly,
+          })
+          .setValue(settings.autoExportCadence)
+          .onChange(async (value) => {
+            settings.autoExportCadence = value;
+            await this._plugin.saveSettings();
+          }),
+      )
+      .then((settingEl) => {
+        const setDefaultValue = () =>
+          (settings.autoExportCadence = DEFAULT_SETTINGS[settingType].autoExportCadence);
         this.addResetButton(settingEl, setDefaultValue);
       });
 
